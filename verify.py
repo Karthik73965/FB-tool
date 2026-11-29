@@ -1,7 +1,7 @@
 """Quality check for a finished clip: every camera cut must change on exactly one frame (no flash frames).
 
     .venv\\Scripts\\python verify.py "C:\\path\\to\\video.mp4"     (checks video_9x16.mp4 next to it)
-Exit code 0 = clean, 1 = problems found (times printed)."""
+Exit code 0 = clean, 1 = problems found (times printed), 2 = bad arguments or missing files."""
 import json, os, subprocess, sys
 import numpy as np
 import reframe
@@ -44,14 +44,31 @@ def check(out, analysis_path, edits):
     return len(cuts) - 2, len(do), len(do) / fps, sorted(set(bad + dbl + garbled))
 
 
+def fail(msg):
+    """Usage / setup errors exit with 2, so they can't be mistaken for 'flash frames found' (1)."""
+    print(f"verify: ERROR - {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        sys.exit(0 if len(sys.argv) > 1 else 2)
     src = os.path.abspath(sys.argv[1])
     name = os.path.splitext(os.path.basename(src))[0]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(src), f"{name}_9x16.mp4")
     work = os.path.join(reframe.HERE, "work", name)
+    analysis_path = os.path.join(work, "analysis.json")
+    if not os.path.exists(out):
+        fail(f"finished clip not found: {out} (run make_clip.bat first)")
+    if not os.path.exists(analysis_path):
+        fail(f"analysis not found: {analysis_path} (run make_clip.bat on this video first)")
     edits_path = os.path.join(os.path.dirname(src), f"{name}.edits.json")
-    edits = json.load(open(edits_path)) if os.path.exists(edits_path) else {}
-    n_cuts, n_frames, secs, problems = check(out, os.path.join(work, "analysis.json"), edits)
+    try:
+        edits = json.load(open(edits_path)) if os.path.exists(edits_path) else {}
+    except json.JSONDecodeError as e:
+        fail(f"{edits_path} is not valid JSON: {e}")
+    n_cuts, n_frames, secs, problems = check(out, analysis_path, edits)
     print(f"verify: {n_cuts} cuts checked, {n_frames} frames ({secs:.2f}s)")
     if problems:
         print("PROBLEMS - flash frames at (s):", problems)
